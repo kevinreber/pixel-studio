@@ -26,6 +26,7 @@ import { AuthenticityTokenProvider } from "remix-utils/csrf/react";
 import { HoneypotProvider } from "remix-utils/honeypot/react";
 import { honeypot } from "utils/honeypot.server";
 import { GenerationProgressProvider } from "~/contexts/GenerationProgressContext";
+import { initClientAnalytics } from "~/utils/clientAnalytics";
 // import { getToast, type Toast } from "utils/toast.server";
 import { getLoggedInUserData } from "./server";
 import { GeneralErrorBoundary } from "./components/GeneralErrorBoundary";
@@ -239,7 +240,7 @@ function Document({
         <Meta />
         <Links />
         {/*
-          Google Analytics is loaded from `entry.client.tsx` after hydration
+          Google Analytics is loaded by `initClientAnalytics` after hydration
           commits, not from here. gtag.js appends its own nodes to <head>, and
           because we hydrate the whole `document`, those insertions shift the
           SSR children out from under React's in-progress hydration and raise
@@ -269,6 +270,13 @@ export function Layout({ children }: { children: React.ReactNode }) {
   // useRouteLoaderData returns undefined when data isn't available (e.g., during error rendering)
   const loaderData = useRouteLoaderData<typeof loader>("root");
   const location = useLocation();
+
+  // Layout also renders around error boundaries, so this keeps analytics
+  // running on error pages, where App never mounts.
+  useEffect(() => {
+    initClientAnalytics();
+  }, []);
+
   // Routes that intentionally render *without* the app shell:
   // landing (own marketing nav), login, processing splash.
   const path = location.pathname;
@@ -321,6 +329,11 @@ function useIdentifyUser(userData: {
 
   useEffect(() => {
     if (typeof window === "undefined") return;
+
+    // Child effects run before parent effects, so this fires before Layout's.
+    // PostHog drops identify() calls made before init, so start it here too;
+    // the call is idempotent.
+    initClientAnalytics();
 
     if (!userData?.id) {
       // User logged out - reset was already handled by LogOutButton
